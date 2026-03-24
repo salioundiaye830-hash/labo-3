@@ -12,7 +12,7 @@ class VideoReceiver:
         self.track = track
         print("Client : réception de la vidéo...")
         while True:
-            frame = await track.recv()
+            frame = await asyncio.wait_for(track.recv(), timeout=5.0)
             img = frame.to_ndarray(format="bgr24")
             cv2.imshow("WebRTC Client", img)
             if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -28,22 +28,38 @@ async def stream(connection, signaling, video_receiver):
         asyncio.create_task(video_receiver.receive_track(track))
 
     # Envoyer l'offre au serveur
-    offer = await connection.createOffer()
-    await connection.setLocalDescription(offer)
+    offer = await signaling.receive()
+    await connection.setRemoteDescription(offer)
+
+    answer = await connection.createAnswer()
+    await connection.setLocalDescription(answer)
     await signaling.send(connection.localDescription)
 
+    print("waiting for connection")
+    while connection.connectionState != "connected":
+        await asyncio.sleep(1)
+
+    print("connected, waiting for frames...")
+    await asyncio.sleep(100)
+
+
+
+
+    #await connection.setLocalDescription(offer)
+    #await signaling.send(connection.localDescription)
+
     # Recevoir la réponse du serveur
-    answer = await signaling.receive()
-    await connection.setRemoteDescription(answer)
+    #answer = await signaling.receive()
+    #await connection.setRemoteDescription(answer)
 
-    print("Client : connexion établie, streaming en cours...")
+    #print("Client : connexion établie, streaming en cours...")
 
-    try:
-        while True:
-            await asyncio.sleep(1)
-    finally:
-        await signaling.close()
-        await connection.close()
+    #try:
+    #    while True:
+    #        await asyncio.sleep(1)
+    #finally:
+    await signaling.close()
+    await connection.close()
 
 
 async def main():

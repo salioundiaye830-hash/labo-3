@@ -1,7 +1,7 @@
 import asyncio
 import cv2
 from av import VideoFrame
-from aiortc import RTCPeerConnection, VideoStreamTrack
+from aiortc import RTCPeerConnection, VideoStreamTrack, RTCSessionDescription
 from aiortc.contrib.signaling import TcpSocketSignaling
 
 
@@ -17,34 +17,42 @@ class WebcamVideoStreamTrack(VideoStreamTrack):
             return await self.recv()
 
         video_frame = VideoFrame.from_ndarray(frame, format="bgr24")
-        video_frame.pts, video_frame.time_base = self.next_timestamp()
+        video_frame.pts, video_frame.time_base = await self.next_timestamp() ## await
         return video_frame
 
 
 async def setup_and_run_server(server_ip, server_port, webcam_id):
     signaling = TcpSocketSignaling(server_ip, server_port)
     pc = RTCPeerConnection()
-    pc.addTrack(WebcamVideoStreamTrack(webcam_id))
+    webcam_stream_track = WebcamVideoStreamTrack(webcam_id)
+    pc.addTrack(webcam_stream_track)
 
     await signaling.connect()
 
     
-    offer = await signaling.receive()
-    await pc.setRemoteDescription(offer)
-
-    # Créer et envoyer la réponse
-    answer = await pc.createAnswer()
-    await pc.setLocalDescription(answer)
+    offer = await pc.createOffer() #signaling.receive() ### C'est le serveur qui créée l'offre, il ne la reçoit pas du client
+    await pc.setLocalDescription(offer)
     await signaling.send(pc.localDescription)
+
+    while True:
+        msg = await signaling.receive()
+        if isinstance(msg, RTCSessionDescription):
+            await pc.setRemoteDescription(msg)
+        elif msg is None:
+            break
+    # Créer et envoyer la réponse
+    #answer = await pc.createAnswer()
+    #await pc.setLocalDescription(answer)
+    #await signaling.send(pc.localDescription)
 
     print("Serveur : streaming en cours...")
 
-    try:
-        while True:
-            await asyncio.sleep(1)
-    finally:
-        await signaling.close()
-        await pc.close()
+    #try:
+    #    while True:
+    #        await asyncio.sleep(1)
+    #finally:
+    await signaling.close()
+    await pc.close()
 
 
 async def main():
